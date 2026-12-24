@@ -3,30 +3,39 @@
 //Self include first
 #include "MyCharacter.h"
 
+// .hで前方宣言したクラスの実体をここでインクルード
+#include "GameFramework/SpringArmComponent.h"
+#include "Camera/CameraComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/Controller.h"
-#include "InputActionValue.h"
 #include "GameFramework/CharacterMovementComponent.h"
+// 自作
+#include "PointJumpActionComponent.h"
 
-// 
+/// =================================================================
+/// コンストラクタ
+/// =================================================================
+// unityの Awake() に相当する関数（コンストラクタ）
 AMyCharacter::AMyCharacter()
 {
-	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bCanEverTick = false;
 
-	// デフォルトだと、キャラクターはコントローラーの回転に合わせて回転する設定になっているため、これらを無効にする
-	bUseControllerRotationPitch = false;
-	bUseControllerRotationYaw = false;
-	bUseControllerRotationRoll = false;
+	PointJumpActionComponent = 
+		CreateDefaultSubobject<UPointJumpActionComponent>(TEXT("PointJumpActionComponent"));
 
-	// 移動方向にキャラを向ける
-	GetCharacterMovement()->bOrientRotationToMovement = true; // これを有効にすると、キャラクターは移動方向に向くようになる
-	GetCharacterMovement()->RotationRate = FRotator(0.0f, 500.0f, 0.0f); // 回転速度
+	// 初期化
+	CustomCreateCameraComponents();
+}
 
+/// =================================================================
+/// コンポーネント生成
+/// =================================================================
+void AMyCharacter::CustomCreateCameraComponents()
+{
 	// カメラアームの作成
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom")); // USpringArmComponentがあるお陰で、カメラが壁に衝突しても、カメラがキャラクターに近づくようになる
 	CameraBoom->SetupAttachment(RootComponent); // キャラクターのルートコンポーネントにアタッチ
-	CameraBoom->TargetArmLength = 300.0f;		// カメラとキャラクターの距離
 	CameraBoom->bUsePawnControlRotation = true; // コントローラーの回転をカメラアームに適用
 
 	// カメラ作成
@@ -35,97 +44,283 @@ AMyCharacter::AMyCharacter()
 	FollowCamera->bUsePawnControlRotation = false; // カメラはコントローラーの回転をしない
 }
 
-// unityの Start() に相当する関数
+/// =================================================================
+/// ライフサイクル
+/// =================================================================
 void AMyCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
-	void SetupEnhancedInputMapping(); // 入力の設定を行うためのおまじない関数（自分で新しく定義）
+	CustomApplyCharacterRotationSettings();
+	CustomApplyMovementSettings();
+	CustomSetupEnhancedInputMapping();
 }
 
-// Called every frame
-void AMyCharacter::Tick(float DeltaTime)
+/// =================================================================
+/// キャラクター設定
+/// =================================================================
+void AMyCharacter::CustomApplyCharacterRotationSettings()
 {
-	Super::Tick(DeltaTime);
+	bUseControllerRotationPitch = false;
+	bUseControllerRotationYaw = false;
+	bUseControllerRotationRoll = false;
+
+	UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
+	if (!MovementComponent) return;
+
+	MovementComponent->bOrientRotationToMovement = true;
+	MovementComponent->RotationRate = FRotator(0.0f, CharacterYawSpeed, 0.0f);
 }
 
-	/// ////////////
-	/// c++(UE)では特に準備できていないデータにアクセスするとクラッシュしてしまうため、「本当にこのデータある？壊れてない？」と１つずつ確認していく必要があります。
-	/// ////////////
-// 入力の設定を行うためのおまじない関数（自分で新しく定義）
-void AMyCharacter::SetupEnhancedInputMapping()
+void AMyCharacter::CustomApplyMovementSettings()
+{
+	UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
+	if (!MovementComponent) return;
+
+	MovementComponent->MaxWalkSpeed = WalkSpeed;
+	MovementComponent->JumpZVelocity = JumpVelocity;
+	JumpMaxCount = MaxJumpCount;
+
+	// 元々CustomCreateCameraComponents()に書いていたが、
+	// 調整値はBlueprintで変更した値を反映したいので、BeginPlay()で設定するように変更
+	if (CameraBoom)
+	{
+		CameraBoom->TargetArmLength = CameraArmLength;
+	}
+}
+
+// Enhanced Input Mappingの初期設定を行う関数
+void AMyCharacter::CustomSetupEnhancedInputMapping()
 {
 	// 1. 人間プレイヤーかチェック
 	APlayerController* PlayerController = Cast<APlayerController>(GetController());
 	if (!PlayerController) return;
-	
+
 	// 2. ローカルプレイヤーかチェック
 	ULocalPlayer* LocalPlayer = PlayerController->GetLocalPlayer();
 	if (!LocalPlayer) return;
-	
+
 	// 3. 入力サブシステム（管理人）がいるかチェック
 	auto* Subsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
 	if (!Subsystem) return;
-	
+
 	// 4. エディタ側でアセットが割り当てられているかチェック
 	if (!DefaultMappingContext) return;
-	
+
 	// --- すべてのセキュリティを突破！ 本題の処理 ---
 	Subsystem->AddMappingContext(DefaultMappingContext, 0);
 }
 
-// カメラ回転入力の処理
-void AMyCharacter::Look(const FInputActionValue& Value)
-{
-	//IA_Lookの入力は FVector2D 型なので、Value.Get<FVector2D>() で入力値を取得する
-	const FVector2D LookAxisVector = Value.Get<FVector2D>();
-
-	if (Controller != nullptr)
-	{
-		AddControllerYawInput(LookAxisVector.X); // X = 水平方向の回転
-		AddControllerPitchInput(-LookAxisVector.Y); // Y = 垂直方向の回転（上下反転を防ぐためマイナス）
-		// CameraBoom->bUsePawnControlRotation = true; になっているため、コントローラーの回転がカメラアームに適用され、カメラがキャラクターを追従して回転するようになる
-	}
-}
-
-// 移動入力の処理
-void AMyCharacter::Move(const FInputActionValue& Value)
-{
-	//IA_Moveの入力は FVector2D 型なので、Value.Get<FVector2D>() で入力値を取得する
-	const FVector2D MovementVector = Value.Get<FVector2D>();
-
-	if (Controller != nullptr)
-	{
-		const FRotator ControlRotation = Controller->GetControlRotation(); // 1. まず「今、カメラ（コントローラー）はどっちを向いてる？」と確認します（ControlRotation）
-		const FRotator YawRotation(0, ControlRotation.Yaw, 0); // 2. 上下を見上げている角度（Pitch）などは邪魔なので、水平方向の向き（Yaw）だけを抜き出します（YawRotation）
-		// 3. その向きを基準にして「前（Forward）」と「右（Right）」のベクトルを計算し、スティックの傾き具合（MovementVector）を掛け合わせてキャラクターを動かしています。
-
-		// キャラクターの前方向と右方向を取得する
-		const FVector ForwardDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
-		const FVector RightDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
-
-		AddMovementInput(ForwardDirection, MovementVector.Y); // Y = 前後移動 
-		AddMovementInput(RightDirection, MovementVector.X); // X = 左右移動
-	}
-}
-
-// Called to bind functionality to input
+/// =================================================================
+/// 入力セットアップ
+/// =================================================================
 void AMyCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
 
-	//Enhanced Input Component にキャストして、入力アクションをバインドする
-	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
-	{
-		if (LookAction)
-		{
-			EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &AMyCharacter::Look);
-		}
+	UEnhancedInputComponent* EnhancedInputComponent =
+		Cast<UEnhancedInputComponent>(PlayerInputComponent);
 
-		if (MoveAction)
-		{
-			EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AMyCharacter::Move);
-		}
-	}
+	if (!EnhancedInputComponent) return;
+
+	CustomBindLookInput(EnhancedInputComponent);
+	CustomBindMoveInput(EnhancedInputComponent);
+	CustomBindDashInput(EnhancedInputComponent);
+	CustomBindJumpInput(EnhancedInputComponent);
+	CustomBindPointJumpInput(EnhancedInputComponent);
 }
 
+/// =================================================================
+/// 入力バインド
+/// =================================================================
+void AMyCharacter::CustomBindLookInput(UEnhancedInputComponent* EnhancedInputComponent)
+{
+	if (!LookAction) return;
+
+	EnhancedInputComponent->BindAction(
+		LookAction,
+		ETriggerEvent::Triggered,
+		this,
+		&AMyCharacter::CustomHandleLookInput
+	);
+}
+
+void AMyCharacter::CustomBindMoveInput(UEnhancedInputComponent* EnhancedInputComponent)
+{
+	if (!MoveAction) return;
+
+	EnhancedInputComponent->BindAction(
+		MoveAction,
+		ETriggerEvent::Triggered,
+		this,
+		&AMyCharacter::CustomHandleMoveInput
+	);
+}
+
+void AMyCharacter::CustomBindDashInput(UEnhancedInputComponent* EnhancedInputComponent)
+{
+	if (!DashAction) return;
+
+	EnhancedInputComponent->BindAction(
+		DashAction,
+		ETriggerEvent::Started,
+		this,
+		&AMyCharacter::CustomHandleDashStarted
+	);
+
+	EnhancedInputComponent->BindAction(
+		DashAction,
+		ETriggerEvent::Completed,
+		this,
+		&AMyCharacter::CustomHandleDashEnded
+	);
+
+	// 入力が別処理によって中断された場合も歩行速度へ戻す。
+	EnhancedInputComponent->BindAction(
+		DashAction,
+		ETriggerEvent::Canceled,
+		this,
+		&AMyCharacter::CustomHandleDashEnded
+	);
+}
+
+void AMyCharacter::CustomBindJumpInput(UEnhancedInputComponent* EnhancedInputComponent)
+{
+	if (!JumpAction) return;
+
+	EnhancedInputComponent->BindAction(
+		JumpAction,
+		ETriggerEvent::Started,
+		this,
+		&AMyCharacter::CustomHandleJumpInput
+	);
+}
+
+void AMyCharacter::CustomBindPointJumpInput(UEnhancedInputComponent* EnhancedInputComponent)
+{
+	if (!PointJumpAction) return;
+
+	EnhancedInputComponent->BindAction(
+		PointJumpAction,
+		ETriggerEvent::Started,
+		this,
+		&AMyCharacter::CustomHandlePointJumpInput
+	);
+}
+
+/// =================================================================
+/// 入力処理
+/// =================================================================
+void AMyCharacter::CustomHandleLookInput(const FInputActionValue& Value)
+{
+	if (!Controller) return;
+
+	const FVector2D LookInput = Value.Get<FVector2D>();
+
+	AddControllerYawInput(LookInput.X);
+	AddControllerPitchInput(-LookInput.Y);
+}
+
+void AMyCharacter::CustomHandleMoveInput(const FInputActionValue& Value)
+{
+	if (!Controller) return;
+
+	const FVector2D MoveInput = Value.Get<FVector2D>();
+
+	const FRotator ControlRotation = Controller->GetControlRotation();
+	const FRotator YawRotation(0.0f, ControlRotation.Yaw, 0.0f);
+
+	const FVector ForwardDirection =
+		FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
+
+	const FVector RightDirection =
+		FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
+
+	const FVector WorldMoveDirection =
+		ForwardDirection * MoveInput.Y
+		+ RightDirection * MoveInput.X;
+
+	// ポイントジャンプ中の射出方向候補をコンポーネントへ渡す。
+	if (PointJumpActionComponent)
+	{
+		// 射出方向としてLanding中にも移動入力を受け付けるようにする
+		PointJumpActionComponent->CustomSetPointJumpMoveDirection(WorldMoveDirection);
+
+		// ただし通常移動はさせない
+		if (PointJumpActionComponent->CustomIsLanding())
+		{
+			return;
+		}
+	}
+
+	AddMovementInput(ForwardDirection, MoveInput.Y);
+	AddMovementInput(RightDirection, MoveInput.X);
+}
+
+void AMyCharacter::CustomHandleDashStarted()
+{
+	UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
+	if (!MovementComponent) return;
+
+	MovementComponent->MaxWalkSpeed = DashSpeed;
+}
+
+void AMyCharacter::CustomHandleDashEnded()
+{
+	UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
+	if (!MovementComponent) return;
+
+	MovementComponent->MaxWalkSpeed = WalkSpeed;
+}
+
+void AMyCharacter::CustomHandleJumpInput()
+{
+	// ポイントジャンプ中なら
+	//Qでポイントジャンプができるので制限する予定？（QでアクションならQでアクションを終わらせるよな？でもポイント"ジャンプ"だからspaceでやった方がよくね？）
+	if (PointJumpActionComponent)
+	{
+		if(PointJumpActionComponent->CustomIsPointJumpActive())
+		{
+			PointJumpActionComponent->CustomTryStartPointJump();
+			return;
+		}
+	}
+
+	// 通常ジャンプの処理
+	if (JumpCurrentCount >= JumpMaxCount) return;
+
+	if (JumpCurrentCount > 0)
+	{
+		CustomPerformAirJump();
+		return;
+	}
+
+	CustomPerformGroundJump();
+}
+
+void AMyCharacter::CustomHandlePointJumpInput()
+{
+	if (!PointJumpActionComponent) return;
+
+	PointJumpActionComponent->CustomTryStartPointJump();
+}
+
+/// =================================================================
+/// 通常ジャンプ
+/// =================================================================
+void AMyCharacter::CustomPerformGroundJump()
+{
+	Jump();
+}
+
+void AMyCharacter::CustomPerformAirJump()
+{
+	PlayDoubleJumpAnimation();
+	Jump();
+}
+
+// 今は使ってない。今後エフェクトやアニメーションを入れるときに使うかも
+//void AMyCharacter::Landed(const FHitResult& Hit)
+//{
+//	Super::Landed(Hit);
+//}

@@ -1,9 +1,6 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
-
-#pragma once
-
-// このヘッダを1回だけ読み込む
+﻿// このヘッダを1回だけ読み込む
 // 多重インクルード防止
+#pragma once
 
 // ========================================
 // Include order rule
@@ -17,18 +14,23 @@
 // UE Core
 #include "CoreMinimal.h"
 // UE Gameplay
-#include "GameFramework/SpringArmComponent.h"
-#include "Camera/CameraComponent.h"
 #include "GameFramework/Character.h"
-#include "InputActionValue.h"
-#include "InputMappingContext.h"
-#include "InputAction.h"
-
+#include "InputActionValue.h" // FInputActionValueは構造体（実体）なのでインクルードが必要
 // Generated header (must be last)
 // UnrealHeaderTool が自動生成するコード。
 // UCLASS / UPROPERTY / UFUNCTION などの
 // リフレクションシステムを動かすためのコードが入る。
 #include "MyCharacter.generated.h"
+
+// 前方宣言：ヘッダーの軽量化（コンパイル速度向上）
+class USpringArmComponent;
+class UCameraComponent;
+class UInputMappingContext;
+class UInputAction;
+class UEnhancedInputComponent;
+// 作ったやつ
+class UPointJumpTargetComponent;
+class UPointJumpActionComponent;
 
 // ========================================
 // Player Character Class
@@ -42,39 +44,114 @@ class MYPROJECT_API AMyCharacter : public ACharacter
 	GENERATED_BODY()
 
 public:
-	// Sets default values for this character's properties
 	AMyCharacter();
 
+	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
-	USpringArmComponent* CameraBoom;
+	UFUNCTION(BlueprintImplementableEvent, Category = "Animation")
+	void PlayDoubleJumpAnimation();
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
-	UCameraComponent* FollowCamera;
+private:
+	/// =================================================================
+	/// コンポーネント生成
+	/// =================================================================
+	void CustomCreateCameraComponents();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
-	UInputAction* LookAction;
+	/// =================================================================
+	/// キャラクター設定
+	/// =================================================================
+	void CustomApplyCharacterRotationSettings();
+	void CustomApplyMovementSettings();
+	void CustomSetupEnhancedInputMapping();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
-	UInputMappingContext* DefaultMappingContext;
+	/// =================================================================
+	/// 入力バインド
+	/// =================================================================
+	void CustomBindLookInput(UEnhancedInputComponent* EnhancedInputComp);
+	void CustomBindMoveInput(UEnhancedInputComponent* EnhancedInputComp);
+	void CustomBindDashInput(UEnhancedInputComponent* EnhancedInputComp);
+	void CustomBindJumpInput(UEnhancedInputComponent* EnhancedInputComp);
+	void CustomBindPointJumpInput(UEnhancedInputComponent* EnhancedInputComp);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
-	UInputAction* MoveAction;
+	/// =================================================================
+	/// 入力処理
+	/// =================================================================
+	void CustomHandleLookInput(const FInputActionValue& Value);
+	void CustomHandleMoveInput(const FInputActionValue& Value);
+	void CustomHandleDashStarted();
+	void CustomHandleDashEnded();
+	void CustomHandleJumpInput();
+	void CustomHandlePointJumpInput();
 
-	// 入力の設定を行うためのおまじない関数（自分で新しく定義）
-	void SetupEnhancedInputMapping();
+	/// =================================================================
+	/// 通常ジャンプ
+	/// =================================================================
+	void CustomPerformGroundJump();
+	void CustomPerformAirJump();
 
-	void Look(const FInputActionValue& Value);
-	void Move(const FInputActionValue& Value);
+private: // BP
+	/// =================================================================
+	/// コンポーネント
+	/// =================================================================
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
+	UPointJumpActionComponent* PointJumpActionComponent = nullptr;
 
-public:
-	// Called every frame
-	virtual void Tick(float DeltaTime) override;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera", meta = (AllowPrivateAccess = "true"))
+	USpringArmComponent* CameraBoom = nullptr;
 
-	// Called to bind functionality to input
-	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera", meta = (AllowPrivateAccess = "true"))
+	UCameraComponent* FollowCamera = nullptr;
 
+	/// =================================================================
+	/// カメラ設定
+	/// =================================================================
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Settings",meta = (AllowPrivateAccess = "true", ClampMin = "0.0"))
+	float CharacterYawSpeed = 750.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Settings",meta = (AllowPrivateAccess = "true", ClampMin = "0.0"))
+	float CameraArmLength = 500.0f;
+
+	/// =================================================================
+	/// Enhanced InputEnhanced Input
+	/// =================================================================
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input|Context", meta = (AllowPrivateAccess = "true"))
+	UInputMappingContext* DefaultMappingContext = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input|Actions", meta = (AllowPrivateAccess = "true"))
+	UInputAction* LookAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input|Actions", meta = (AllowPrivateAccess = "true"))
+	UInputAction* MoveAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input|Actions", meta = (AllowPrivateAccess = "true"))
+	UInputAction* DashAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input|Actions", meta = (AllowPrivateAccess = "true"))
+	UInputAction* JumpAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input|Actions", meta = (AllowPrivateAccess = "true"))
+	UInputAction* PointJumpAction = nullptr;
+
+
+	/// =================================================================
+	/// 移動設定・プレイヤーパラーメーター
+	/// =================================================================
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movement|Speed",
+		meta = (AllowPrivateAccess = "true", ClampMin = "0.0"))
+	float WalkSpeed = 500.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movement|Speed",
+		meta = (AllowPrivateAccess = "true", ClampMin = "0.0"))
+	float DashSpeed = 1000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movement|Jump",
+		meta = (AllowPrivateAccess = "true", ClampMin = "1"))
+	int32 MaxJumpCount = 2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movement|Jump",
+		meta = (AllowPrivateAccess = "true", ClampMin = "0.0"))
+	float JumpVelocity = 500.0f;
 };
