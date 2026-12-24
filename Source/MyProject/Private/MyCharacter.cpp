@@ -275,8 +275,9 @@ void AMyCharacter::CustomHandleDashEnded()
 
 void AMyCharacter::CustomHandleJumpInput()
 {
-	// ポイントジャンプ中なら
-	//Qでポイントジャンプができるので制限する予定？（QでアクションならQでアクションを終わらせるよな？でもポイント"ジャンプ"だからspaceでやった方がよくね？）
+	// ポイントジャンプも「ジャンプ」なので、
+	// 通常ジャンプと同じSpaceキーでも操作できるようにした。
+	// ポイントジャンプ中は通常ジャンプより優先して処理する。
 	if (PointJumpActionComponent)
 	{
 		if(PointJumpActionComponent->CustomIsPointJumpActive())
